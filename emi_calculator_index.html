@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>EMI Calculator (Mobile Responsive)</title>
+  <style>
+    :root{--bg:#f7f8fb;--card:#ffffff;--accent:#0f62fe;--muted:#6b7280}
+    *{box-sizing:border-box}
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial;margin:0;background:linear-gradient(180deg,#f7f8fb, #eef2ff);color:#0f172a}
+    .wrap{max-width:720px;margin:24px auto;padding:16px}
+    header{display:flex;align-items:center;gap:12px}
+    h1{font-size:1.1rem;margin:0}
+    .card{background:var(--card);border-radius:14px;padding:16px;box-shadow:0 6px 18px rgba(15,23,42,0.06)}
+    label{display:block;font-size:0.85rem;margin-bottom:6px;color:var(--muted)}
+    input[type=number], input[type=text], select{width:100%;padding:12px;border:1px solid #e6e9ef;border-radius:8px;font-size:1rem}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .btn{display:inline-flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;border:0;background:var(--accent);color:#fff;font-weight:600;cursor:pointer}
+    .mutebtn{background:#eef2ff;color:var(--accent);border:1px solid rgba(15,98,254,0.12)}
+    .result{display:flex;justify-content:space-between;align-items:center;padding:12px;border-radius:10px;margin-top:12px;background:linear-gradient(90deg,#fff,#fbfdff);box-shadow:inset 0 -1px 0 rgba(15,23,42,0.02)}
+    .small{font-size:0.85rem;color:var(--muted)}
+    .months{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+    .chip{padding:6px 8px;border-radius:999px;background:#f1f5f9;font-size:0.8rem;border:1px solid #eef2f5}
+    .schedule{overflow:auto;margin-top:12px}
+    table{width:100%;border-collapse:collapse;font-size:0.9rem}
+    th,td{padding:8px;text-align:right;border-bottom:1px solid #f1f5f9}
+    th{background:#fff;font-weight:700;text-align:right}
+    th.left,td.left{text-align:left}
+    footer{margin-top:16px;font-size:0.9rem;color:var(--muted)}
+    @media(max-width:520px){.row{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="card" style="padding:10px;border-radius:10px;display:inline-block"><strong>📊</strong></div>
+      <div>
+        <h1>EMI Calculator</h1>
+        <div class="small">Uses values loaded from your Excel sheet (editable).</div>
+      </div>
+    </header>
+
+    <section class="card" style="margin-top:12px">
+      <div>
+        <label>Loan Amount (₹)</label>
+        <input id="loan" type="number" step="0.01" min="0" />
+      </div>
+
+      <div style="margin-top:10px" class="row">
+        <div>
+          <label>Annual Interest Rate (in %)</label>
+          <input id="rate" type="number" step="0.0001" min="0" />
+        </div>
+        <div>
+          <label>Loan Tenure (in Years)</label>
+          <input id="years" type="number" step="0.5" min="0" />
+        </div>
+      </div>
+
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <button id="calc" class="btn">Calculate EMI</button>
+        <button id="reset" class="mutebtn btn">Reset</button>
+      </div>
+
+      <div class="result" id="resultBox" style="margin-top:14px">
+        <div>
+          <div class="small">Monthly EMI</div>
+          <div style="font-size:1.2rem;font-weight:700" id="emi">₹ 0</div>
+        </div>
+        <div style="text-align:right">
+          <div class="small">Total Payment</div>
+          <div id="total">₹ 0</div>
+          <div class="small" style="margin-top:6px">Total Interest</div>
+          <div id="interest">₹ 0</div>
+        </div>
+      </div>
+
+      <div style="margin-top:12px">
+        <div class="small">Months (from Excel)</div>
+        <div class="months" id="monthsWrap"></div>
+      </div>
+
+      <div class="schedule card" id="scheduleWrap" style="display:none">
+        <h3 style="margin:8px 0">Amortization Schedule</h3>
+        <table id="schedule">
+          <thead>
+            <tr><th class="left">Month</th><th>Opening</th><th>EMI</th><th>Principal</th><th>Interest</th><th>Closing</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+    </section>
+
+    <footer>
+      <div>How to use:</div>
+      <ol>
+        <li>Change loan / rate / years and press <strong>Calculate EMI</strong>.</li>
+        <li>To host: drop this single HTML file to GitHub Pages or Netlify (drag & drop) — then share the page URL.</li>
+      </ol>
+    </footer>
+  </div>
+
+  <script>
+    // --- Values extracted from your Excel file (only these are used as initial defaults) ---
+    const EXCEL = {
+      loan: 100000,
+      annualRate: 0.12,    // 12% -> stored as decimal in sheet
+      years: 3,
+      monthlyEMI: 3321.430981,
+      monthsCSV: 'JANUARY, FEBRUARY, MARCH, APRIL, MAY, JUNE, JULY, AUGUST, SEPTEMBER, OCTOBER, NOVEMBER, DECEMBER'
+    };
+
+    // helpers
+    const qs = q=>document.querySelector(q);
+    const fmt = v=>Number(v).toLocaleString('en-IN',{maximumFractionDigits:2});
+
+    // Cache DOM elements after DOM is ready to avoid null references
+    document.addEventListener('DOMContentLoaded', ()=>{
+      const loanIn = qs('#loan'), rateIn = qs('#rate'), yearsIn = qs('#years');
+      const emiEl = qs('#emi'), totalEl = qs('#total'), intEl = qs('#interest');
+      const monthsWrap = qs('#monthsWrap');
+      const scheduleWrap = qs('#scheduleWrap');
+      const scheduleBody = qs('#schedule tbody');
+
+      // read params
+      function readParams(){
+        const p = new URLSearchParams(window.location.search);
+        const loan = parseFloat(p.get('loan')) || EXCEL.loan;
+        const rate = parseFloat(p.get('rate')) || (EXCEL.annualRate*100);
+        const years = parseFloat(p.get('years')) || EXCEL.years;
+        return {loan, rate, years};
+      }
+
+      function renderMonths(){
+        monthsWrap.innerHTML = '';
+        const arr = EXCEL.monthsCSV.split(',').map(s=>s.trim()).filter(Boolean);
+        arr.forEach(m=>{const c=document.createElement('div');c.className='chip';c.textContent=m;monthsWrap.appendChild(c)});
+      }
+
+      function calcEMI(P, annualPercent, years){
+        if(!P || !annualPercent || !years) return {emi:0,total:0,interest:0,schedule:[]};
+        const r = (annualPercent/100)/12;
+        const n = Math.round(years*12);
+        if(r===0){
+          const emi = P/n;
+          return {emi, total:emi*n, interest: emi*n - P, schedule: null};
+        }
+        const factor = Math.pow(1+r,n);
+        const emi = P * r * factor / (factor - 1);
+        const total = emi * n;
+        const interest = total - P;
+
+        // amortization schedule (monthly)
+        const schedule = [];
+        let outstanding = P;
+        for(let i=1;i<=n;i++){
+          const interestPart = outstanding * r;
+          const principalPart = emi - interestPart;
+          const closing = Math.max(0, outstanding - principalPart);
+          schedule.push({month:i,opening:outstanding,emi,principal:principalPart,interest:interestPart,closing});
+          outstanding = closing;
+        }
+
+        return {emi,total,interest,schedule};
+      }
+
+      function fillFieldsFromParams(){
+        const p = readParams();
+        loanIn.value = p.loan;
+        rateIn.value = p.rate;
+        yearsIn.value = p.years;
+        // show initial EMI from excel as hint
+        emiEl.textContent = '₹ ' + fmt(EXCEL.monthlyEMI) + ' (Excel)';
+        totalEl.textContent = '—';
+        intEl.textContent = '—';
+      }
+
+      function renderSchedule(schedule){
+        if(!schedule || schedule.length===0){ scheduleWrap.style.display='none'; return; }
+        scheduleWrap.style.display='block';
+        scheduleBody.innerHTML='';
+        schedule.forEach(s=>{
+          const tr=document.createElement('tr');
+          const monthsArr = EXCEL.monthsCSV.split(',').map(m=>m.trim());
+          const monthIndex = (s.month - 1) % 12;
+          const yearCycle = Math.floor((s.month - 1) / 12) + 1;
+          const monthName = monthsArr[monthIndex] + ' ' + yearCycle;
+          tr.innerHTML = `<td class="left">${monthName}</td><td>₹ ${fmt(s.opening)}</td><td>₹ ${fmt(s.emi)}</td><td>₹ ${fmt(s.principal)}</td><td>₹ ${fmt(s.interest)}</td><td>₹ ${fmt(s.closing)}</td>`;
+          scheduleBody.appendChild(tr);
+        });
+      }
+
+      // --- interactions ---
+      qs('#calc').addEventListener('click', ()=>{
+        const P = parseFloat(loanIn.value) || 0;
+        const rate = parseFloat(rateIn.value) || 0;
+        const years = parseFloat(yearsIn.value) || 0;
+        const {emi,total,interest,schedule} = calcEMI(P,rate,years);
+        emiEl.textContent = '₹ ' + fmt(emi);
+        totalEl.textContent = '₹ ' + fmt(total);
+        intEl.textContent = '₹ ' + fmt(interest);
+        renderSchedule(schedule);
+      });
+
+      qs('#reset').addEventListener('click', ()=>{
+        // start fresh
+        loanIn.value = '';
+        rateIn.value = '';
+        yearsIn.value = '';
+        emiEl.textContent = '₹ 0';
+        totalEl.textContent = '₹ 0';
+        intEl.textContent = '₹ 0';
+        scheduleWrap.style.display='none';
+        history.replaceState(null,'',location.pathname);
+      });
+
+      // initialize
+      renderMonths();
+      fillFieldsFromParams();
+    });
+  </script>
+</body>
+</html>
